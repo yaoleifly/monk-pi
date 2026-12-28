@@ -19,7 +19,7 @@ export const MONK_SKILL_WEB_URL = "https://monk.party/skill/";
 export const MONK_OPUS_KEYINFO_URL = "https://monk.party/monk-api/opus/key-info";
 /** @deprecated 旧路径别名，已指向 /me/#pro。 */
 export const MONK_OPUS_TOPUP_URL = MONK_PRO_TOPUP_URL;
-export const MONK_PI_VERSION = "0.15.1";
+export const MONK_PI_VERSION = "0.16.0";
 
 /** Pi 1.x declares this engine. Below it, the bundled runtime is unsupported. */
 export const MIN_NODE_VERSION = "22.19.0";
