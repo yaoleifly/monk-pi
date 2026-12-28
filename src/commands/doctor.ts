@@ -4,12 +4,13 @@ import pc from "picocolors";
 import {
   isMonkProviderCurrent,
   resolveApiKey,
+  saveProPublicCache,
   syncPiExtension,
   syncPiModelsJson,
 } from "../config";
-import { MIN_NODE_VERSION, getPiModelsFile } from "../constants";
+import { MIN_NODE_VERSION, MONK_PRO_TOPUP_URL, getPiModelsFile } from "../constants";
 import { compareVersions } from "../semver";
-import { fetchOpusKeyInfo, validateApiKey } from "../monk-api";
+import { fetchMonkMe, fetchProPublic, validateApiKey } from "../monk-api";
 import { detectPi } from "../pi-runner";
 import { logError, logInfo, logSuccess, logWarn, maskKey, printBanner } from "../ui";
 
@@ -27,7 +28,7 @@ export async function doctorCommand(): Promise<void> {
   } else if (compareVersions(nodeVersion, "22.0.0") >= 0) {
     hasIssue = true;
     logWarn(
-      `Node.js 版本: ${pc.bold(nodeVersion)} (Pi 1.2 需要 >= ${MIN_NODE_VERSION}，当前版本不受支持)`
+      `Node.js 版本: ${pc.bold(nodeVersion)} (Pi 需要 >= ${MIN_NODE_VERSION}，当前版本不受支持)`
     );
   } else {
     hasIssue = true;
@@ -59,6 +60,13 @@ export async function doctorCommand(): Promise<void> {
     console.log(`    ${pc.dim("解决办法: 运行 monk-pi login")}`);
   }
 
+  // Fetch live Monk Pro catalog so doctor syncs real-time models & pricing
+  const livePro = await fetchProPublic(undefined, 4000);
+  if (livePro.available) {
+    saveProPublicCache(livePro);
+  }
+  const activePro = livePro.available ? livePro : undefined;
+
   // 5. Models.json Check
   const modelsFile = getPiModelsFile();
   if (fs.existsSync(modelsFile)) {
@@ -66,17 +74,17 @@ export async function doctorCommand(): Promise<void> {
       const data = JSON.parse(fs.readFileSync(modelsFile, "utf-8"));
       const monk = data?.providers?.monk;
       if (monk) {
-        if (isMonkProviderCurrent(monk)) {
-          logSuccess(`Pi 配置文件: ${pc.bold("已配置当前 Monk 模型与 OpenAI 兼容参数")}`);
+        if (isMonkProviderCurrent(monk, activePro)) {
+          logSuccess(`Pi 配置文件: ${pc.bold("已配置当前 Monk 模型、计价与 OpenAI 兼容参数")}`);
         } else {
-          logWarn(`Pi 配置文件: Monk 配置已过期（模型列表、协议或 compat 与当前服务不一致）`);
+          logWarn(`Pi 配置文件: Monk 配置已过期（模型列表、计价、协议或 compat 与当前服务不一致）`);
           console.log(`    ${pc.dim("正在为您自动纠正...")}`);
-          syncPiModelsJson(key);
+          syncPiModelsJson(key, activePro);
           logSuccess(`Pi 配置文件: 已自动修复优化`);
         }
       } else {
         logWarn(`Pi 配置文件: 尚未注入 Monk 供应商`);
-        syncPiModelsJson(key);
+        syncPiModelsJson(key, activePro);
         logSuccess(`Pi 配置文件: 已成功自动注入`);
       }
     } catch {
@@ -84,7 +92,7 @@ export async function doctorCommand(): Promise<void> {
     }
   } else {
     logWarn(`Pi 配置文件: 尚未创建，正在为您自动创建...`);
-    syncPiModelsJson(key);
+    syncPiModelsJson(key, activePro);
     logSuccess(`Pi 配置文件: 创建完成`);
   }
 
@@ -112,15 +120,29 @@ export async function doctorCommand(): Promise<void> {
     if (val.valid) {
       logSuccess(`Monk 连通性: ${pc.green("优秀")} · 延迟 ${val.latencyMs}ms`);
 
-      // 8. Opus wallet reachability (monk-opus is metered; no wallet → 402 surprises)
-      const wallet = await fetchOpusKeyInfo(key);
-      if (wallet.available) {
-        if (!wallet.hasWallet) {
-          logInfo(`Opus 钱包: 未开通 ${pc.dim("(monk-opus 按量付费模型，不充值不影响订阅模型)")}`);
-        } else if (wallet.low || wallet.balance <= 0) {
-          logWarn(`Opus 钱包: 余额 ¥${wallet.balance.toFixed(2)} 偏低，调用 monk-opus 会被拒`);
+      // 8. Unified /v1/me check (plan + Monk Pro wallet)
+      const me = await fetchMonkMe(key, undefined, livePro.lowBalanceCny);
+      if (me.available) {
+        if (me.plan) {
+          if (me.plan.status === "active") {
+            logSuccess(`月卡订阅: 有效 · 剩余 ${me.plan.daysLeft} 天`);
+          } else {
+            hasIssue = true;
+            logWarn(`月卡订阅: 已过期（如需月卡请前往 https://monk.party/me/#keys 续费）`);
+          }
+        }
+        if (!me.pro) {
+          logInfo(
+            `Monk Pro 钱包: 未开通 ${pc.dim(`(按量付费，充值 ${MONK_PRO_TOPUP_URL}，不影响月卡)`)}`
+          );
+        } else if (me.pro.low || me.pro.balance <= 0) {
+          logWarn(
+            `Monk Pro 钱包: 余额 ¥${me.pro.balance.toFixed(2)} 偏低，调用 Pro 模型会被拒（${me.pro.topUpUrl || MONK_PRO_TOPUP_URL}）`
+          );
         } else {
-          logSuccess(`Opus 钱包: 余额 ¥${wallet.balance.toFixed(2)} ${pc.dim("(monk-opus 可调用)")}`);
+          logSuccess(
+            `Monk Pro 钱包: 余额 ¥${me.pro.balance.toFixed(2)} ${pc.dim("(monk-opus / astra / neon 可调用)")}`
+          );
         }
       }
     } else {

@@ -6,8 +6,9 @@ import {
   MONK_ACCOUNT_URL,
   MONK_MODELS,
   MONK_PRICE_SUMMARY,
+  MONK_PRO_TOPUP_URL,
   MONK_WEBSITE,
-  MonkModelId,
+  MonkModelSpec,
   isMonkApiKeyShape,
 } from "./constants";
 
@@ -76,7 +77,7 @@ export async function promptForApiKey(currentKey?: string): Promise<string> {
     `  ${pc.dim(`Monk 专为 Agent 提供融合模型 (${MONK_PRICE_SUMMARY} · 100万 Token 上下文)`)}`
   );
   console.log(
-    `  ${pc.dim("同一把 Key 也能调用 monk-opus（Claude Opus 5.5 按量付费），充值即用。")}`
+    `  ${pc.dim(`同一把 Key 也能调用 Monk Pro（monk-opus / monk-astra / monk-neon 按量付费），充值见 ${MONK_PRO_TOPUP_URL}`)}`
   );
   console.log();
 
@@ -157,9 +158,12 @@ export async function promptForApiKey(currentKey?: string): Promise<string> {
 /**
  * Interactive prompt for selecting default model
  */
-export async function promptSelectModel(currentModel?: MonkModelId): Promise<MonkModelId> {
-  const choices = MONK_MODELS.map((m) => ({
-    name: `${pc.yellow(m.useCase.padEnd(12))} ${m.id.padEnd(12)} ${pc.dim(m.description)}`,
+export async function promptSelectModel(
+  currentModel?: string,
+  catalog: readonly MonkModelSpec[] = MONK_MODELS
+): Promise<string> {
+  const choices = catalog.map((m) => ({
+    name: `${pc.yellow(m.useCase.padEnd(14))} ${m.id.padEnd(12)} ${pc.dim(m.description)}`,
     value: m.id,
     description: m.description,
   }));
@@ -170,7 +174,7 @@ export async function promptSelectModel(currentModel?: MonkModelId): Promise<Mon
     default: currentModel || DEFAULT_MONK_MODEL,
   });
 
-  return selected as MonkModelId;
+  return selected;
 }
 
 /**

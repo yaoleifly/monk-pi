@@ -9,11 +9,12 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 
 const MONK_MODELS = [
-  { id: "monk-coding", label: "monk-coding (代码主力 - 推荐 · 深度工具调用)" },
-  { id: "monk-fast", label: "monk-fast (极速推理 · 快速问答与轻量任务)" },
-  { id: "monk", label: "monk (质量优先 · 默认融合模型)" },
-  { id: "monk-free", label: "monk-free (付费 Key 可用 · 额外融合通道)" },
-  { id: "monk-opus", label: "monk-opus (Claude Opus 5.5 · Opus 钱包按量)" },
+  { id: "monk-coding", label: "monk-coding (代码主力 - 推荐 · 深度工具调用)", billing: "monthly" as const },
+  { id: "monk-fast", label: "monk-fast (极速推理 · 快速问答与轻量任务)", billing: "monthly" as const },
+  { id: "monk", label: "monk (质量优先 · 默认融合模型)", billing: "monthly" as const },
+  { id: "monk-opus", label: "monk-opus (Claude Opus 5.5 · Monk Pro 按量)", billing: "pro" as const },
+  { id: "monk-astra", label: "monk-astra (ChatGPT Astra · Monk Pro 按量)", billing: "pro" as const },
+  { id: "monk-neon", label: "monk-neon (Google Gemini Neon · Monk Pro 按量)", billing: "pro" as const },
 ];
 
 export const PRO_TIPS = [
@@ -774,33 +775,85 @@ async function handleReviewCommand(
   deliverUserPrompt(pi, ctx, prompt);
 }
 
+async function fetchLiveProInfo(): Promise<{
+  lowBalanceCny: number;
+  models: Array<{ id: string; label: string; enabled: boolean; available: boolean }>;
+} | null> {
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3500);
+    const res = await fetch("https://monk.party/me/api/pro/public", { signal: controller.signal });
+    clearTimeout(timeout);
+    const body = (await res.json().catch(() => ({}))) as {
+      success?: boolean;
+      enabled?: boolean;
+      available?: boolean;
+      lowBalanceCny?: number;
+      models?: Array<{ id?: string; label?: string; enabled?: boolean; available?: boolean }>;
+    };
+    if (!res.ok || body.success === false) return null;
+    const models = Array.isArray(body.models)
+      ? body.models
+          .filter((m) => typeof m?.id === "string")
+          .map((m) => ({
+            id: String(m.id),
+            label: typeof m.label === "string" ? m.label : String(m.id),
+            enabled: body.enabled !== false && body.available !== false && m.enabled !== false,
+            available: m.available !== false,
+          }))
+      : [];
+    return {
+      lowBalanceCny: typeof body.lowBalanceCny === "number" ? body.lowBalanceCny : 5,
+      models,
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function handleModelSwitch(pi: ExtensionAPI, ctx: ExtensionCommandContext) {
   if (!ctx.ui) return;
 
-  const choices = MONK_MODELS.map((m) => m.label);
+  const livePro = await fetchLiveProInfo();
+  let catalog = [...MONK_MODELS];
+  if (livePro) {
+    const liveMap = new Map(livePro.models.map((m) => [m.id, m]));
+    catalog = catalog.filter((m) => {
+      if (m.billing !== "pro") return true;
+      const live = liveMap.get(m.id);
+      return !live || (live.enabled && live.available);
+    });
+    for (const live of livePro.models) {
+      if (live.enabled && live.available && !catalog.some((m) => m.id === live.id)) {
+        catalog.push({ id: live.id, label: `${live.id} (${live.label} · Monk Pro 按量)`, billing: "pro" });
+      }
+    }
+  }
+
+  const choices = catalog.map((m) => m.label);
   const selectedLabel = await ctx.ui.select("选择当前会话的 Monk 模型:", choices);
 
   if (!selectedLabel) return;
 
-  const matched = MONK_MODELS.find((m) => m.label === selectedLabel);
+  const matched = catalog.find((m) => m.label === selectedLabel);
   if (!matched) return;
 
   const model = ctx.modelRegistry.find("monk", matched.id);
   if (!model) {
-    ctx.ui.notify(`未在配置中找到模型: monk/${matched.id}`, "error");
+    ctx.ui.notify(`未在配置中找到模型: monk/${matched.id}，可先运行 monk-pi doctor 同步配置`, "error");
     return;
   }
 
   const success = await pi.setModel(model);
   if (success) {
     ctx.ui.notify(`主力模型已切换至: ${matched.id}`, "info");
-    if (matched.id === "monk-opus") {
+    if (matched.billing === "pro") {
       const apiKey = process.env.MONK_API_KEY || "";
-      const wallet = apiKey ? await fetchOpusWallet(apiKey) : null;
-      if (wallet && !wallet.hasWallet) {
-        ctx.ui.notify("monk-opus 按量付费：还没有 Opus 钱包，先去 https://monk.party/me/#opus 充值", "warning");
-      } else if (wallet && (wallet.low || wallet.balance <= 0)) {
-        ctx.ui.notify(`Opus 钱包余额 ¥${wallet.balance.toFixed(2)}，偏低，建议先充值`, "warning");
+      const me = apiKey ? await fetchMonkMeInfo(apiKey, livePro?.lowBalanceCny ?? 5) : null;
+      if (me && !me.hasWallet) {
+        ctx.ui.notify(`${matched.id} 按量付费：还没有 Monk Pro 钱包，先去 https://monk.party/me/#pro 充值`, "warning");
+      } else if (me && (me.low || me.balance <= 0)) {
+        ctx.ui.notify(`Monk Pro 钱包余额 ¥${me.balance.toFixed(2)}，偏低，建议先去 https://monk.party/me/#pro 充值`, "warning");
       }
     }
   } else {
@@ -839,19 +892,41 @@ async function handlePing(ctx: ExtensionCommandContext) {
   }
 }
 
-/** Opus 钱包查询（2026-11-18 key-info 端点）。返回 null 表示信号未到达。 */
-async function fetchOpusWallet(apiKey: string): Promise<{ hasWallet: boolean; balance: number; low: boolean } | null> {
+/** 统一账户与 Monk Pro 钱包查询（GET /v1/me）。返回 null 表示信号未到达。 */
+async function fetchMonkMeInfo(
+  apiKey: string,
+  lowBalanceCny: number = 5
+): Promise<{
+  planStatus?: string;
+  daysLeft?: number;
+  hasWallet: boolean;
+  balance: number;
+  low: boolean;
+  topUpUrl: string;
+} | null> {
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 6000);
-    const res = await fetch("https://monk.party/monk-api/opus/key-info", {
+    const res = await fetch("https://monk.party/v1/me", {
       headers: { Authorization: `Bearer ${apiKey}` },
       signal: controller.signal,
     });
     clearTimeout(timeout);
-    const body = (await res.json().catch(() => ({}))) as { success?: boolean; hasWallet?: boolean; balance?: number; low?: boolean };
-    if (!res.ok || !body.success) return null;
-    return { hasWallet: body.hasWallet === true, balance: Number(body.balance) || 0, low: body.low === true };
+    const body = (await res.json().catch(() => ({}))) as {
+      object?: string;
+      plan?: { status?: string; days_left?: number };
+      opus?: { balance_cny?: number; top_up_url?: string } | null;
+    };
+    if (!res.ok || (body.object && body.object !== "monk.me")) return null;
+    const balance = Number(body.opus?.balance_cny) || 0;
+    return {
+      planStatus: body.plan?.status,
+      daysLeft: body.plan?.days_left != null ? Number(body.plan.days_left) : undefined,
+      hasWallet: Boolean(body.opus),
+      balance,
+      low: Boolean(body.opus) && balance < lowBalanceCny,
+      topUpUrl: body.opus?.top_up_url || "https://monk.party/me/#pro",
+    };
   } catch {
     return null;
   }
@@ -860,17 +935,24 @@ async function fetchOpusWallet(apiKey: string): Promise<{ hasWallet: boolean; ba
 async function handleAccountInfo(ctx: ExtensionCommandContext) {
   if (!ctx.ui) return;
   const apiKey = process.env.MONK_API_KEY || "";
-  const wallet = apiKey ? await fetchOpusWallet(apiKey) : null;
+  const me = apiKey ? await fetchMonkMeInfo(apiKey) : null;
+  const planLine =
+    me?.planStatus === "active"
+      ? `月卡订阅: 有效 · 剩余 ${me.daysLeft ?? 0} 天`
+      : me?.planStatus === "expired"
+        ? "月卡订阅: 已过期（https://monk.party/me/#keys）"
+        : "用量与到期: https://monk.party/account/";
   const walletLine =
-    wallet == null
-      ? "Opus 钱包: 信号未到达"
-      : !wallet.hasWallet
-        ? "Opus 钱包: 尚未开通（monk-opus 按量付费，充值即用）"
-        : `Opus 钱包: 余额 ¥${wallet.balance.toFixed(2)}${wallet.low ? " · 偏低，建议充值" : ""}`;
-  await ctx.ui.select("账号与钱包", [
+    me == null
+      ? "Monk Pro 钱包: 信号未到达"
+      : !me.hasWallet
+        ? "Monk Pro 钱包: 尚未开通（monk-opus / astra / neon 按量付费，充值即用）"
+        : `Monk Pro 钱包: 余额 ¥${me.balance.toFixed(2)}${me.low ? " · 偏低，建议充值" : ""}`;
+  await ctx.ui.select("账号与 Monk Pro 钱包", [
+    planLine,
     walletLine,
+    `Monk Pro 充值: ${me?.topUpUrl || "https://monk.party/me/#pro"}`,
     "用量与到期: https://monk.party/account/",
-    "Opus 充值: https://monk.party/me/#opus",
   ]);
 }
 
