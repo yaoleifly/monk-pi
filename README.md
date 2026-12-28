@@ -7,9 +7,9 @@
 
 ## 💡 为什么需要 Monk-Pi？
 
-- **极低门槛**：官方旗舰模型价格高昂且易受网络限制。Monk 融合顶尖 Flash 模型，提供 100 万 Token 上下文与 Agent 原生工具调用能力。付费 Key（`sk-monk-*`）可调用 `monk`、`monk-fast`、`monk-coding`、`monk-free` 与 `monk-opus`（Claude Opus 5.5，走 Opus 钱包按量计费）。
-- **零配置接入**：彻底告别繁琐的手写 `models.json` 和 `compat` 参数配置。首次启动自动完成密钥检验与环境注入。协议锁定 OpenAI Chat Completions，不会走 Anthropic 预设。
-- **专为编码调优**：预置代码主力模型（`monk-coding`）、极速推理模型（`monk-fast`）、质量优先默认模型（`monk`）、付费 Key 均可调用的 `monk-free`，以及旗舰 `monk-opus`（Claude Opus 5.5，按量计费），并自动应用最佳 `max_tokens` 与角色兼容补丁。
+- **极低门槛**：官方旗舰模型价格高昂且易受网络限制。Monk 融合顶尖 Flash 模型，提供 100 万 Token 上下文与 Agent 原生工具调用能力。付费 Key（`sk-monk-*`）可调用月卡融合模型 `monk`、`monk-fast`、`monk-coding`，以及 Monk Pro 按量旗舰池 `monk-opus`（Claude Opus 5.5）、`monk-astra`（ChatGPT Astra）、`monk-neon`（Google Gemini Neon）。
+- **零配置接入**：彻底告别繁琐的手写 `models.json` 和 `compat` 参数配置。首次启动自动完成密钥检验、动态同步 `/me/api/pro/public` 实时模型与计价并注入环境。协议锁定 OpenAI Chat Completions，不会走 Anthropic 预设。
+- **专为编码调优**：预置代码主力模型（`monk-coding`）、极速推理模型（`monk-fast`）、质量优先默认模型（`monk`）以及 Monk Pro 三款旗舰按量模型（`monk-opus`、`monk-astra`、`monk-neon`；原 `monk-free` 已于 2026-12-27 下线），并自动应用最佳 `max_tokens` 与角色兼容补丁。
 - **完全兼容原生 Pi**：保留 Pi 原生的所有命令行参数、会话管理、TUI 快捷键和插件生态。
 
 ---
@@ -37,7 +37,7 @@ npm install -g monk-pi
 bun add -g monk-pi
 ```
 
-需要 **Node.js 22.19+**（随 Pi 1.2 运行时）。Homebrew 安装会自动处理 Node 依赖。
+需要 **Node.js 22.19+**（随 Pi 1.12 运行时）。Homebrew 安装会自动处理 Node 依赖。
 
 安装完成后，在任意项目目录下直接输入（已支持超短别名 `mp`）：
 ```bash
@@ -92,11 +92,10 @@ monk-pi --model monk-fast "这行正则是什么意思？"
 # 使用综合质量优先模型
 monk-pi --model monk "帮我设计一套分布式系统的架构方案"
 
-# 使用付费 Key 均可调用的额外通道
-monk-pi --model monk-free "帮我看一下这个报错"
-
-# 使用旗舰 Claude Opus 5.5（需先在用户中心给 Opus 钱包充值）
+# 使用 Monk Pro 旗舰模型（需先在用户中心给 Monk Pro 钱包充值）
 monk-pi --model monk-opus "攻坚这个分布式一致性问题"
+monk-pi --model monk-astra "完成复杂架构推演"
+monk-pi --model monk-neon "分析这份超长日志"
 ```
 
 ---
@@ -110,9 +109,9 @@ monk-pi --model monk-opus "攻坚这个分布式一致性问题"
 | `monk-pi run <命令>` (或 `mp run`) | **监控运行命令**，报错时自动捕获日志并提示一键呼叫 AI 代码自愈 (Auto-Fix) |
 | `monk-pi resume` (或 `mp -r`) | 可视化交互式浏览历史会话列表，带相对时间和摘要快速恢复 (断点续写) |
 | `monk-pi login` (或 `auth`) | 交互式配置或更新 Monk API Key，并自动同步至 Pi |
-| `monk-pi status` (或 `check`) | 检测 API 网络延迟、认证有效性、Opus 钱包信号及推演通道 |
-| `monk-pi model [name]` | 按需求切换默认主力模型（写代码/日常/难题推理…，含 `monk-opus`；选 opus 时自动检查 Opus 钱包余额） |
-| `monk-pi doctor` | 一键诊断 Node、Pi 运行时、配置文件健康度、网络与 Opus 钱包状态 |
+| `monk-pi status` (或 `check`) | 通过 `GET /v1/me` 与 `/me/api/pro/public` 检测延迟、月卡剩余天数、Monk Pro 钱包与实时报价、15m 模型健康度 |
+| `monk-pi model [name]` | 按需求切换默认主力模型（含 `monk-opus` / `monk-astra` / `monk-neon`；选 Pro 模型时自动检查钱包余额） |
+| `monk-pi doctor` | 一键诊断 Node、Pi 运行时、配置文件（自动同步实时 Pro 模型与计价）、网络、月卡与 Pro 钱包状态 |
 
 ### TUI 内部 Slash 指令
 在交互式编码过程中，随时输入对应指令即可呼出 Monk 专属能力：
@@ -121,10 +120,10 @@ monk-pi --model monk-opus "攻坚这个分布式一致性问题"
 - **/review** [路径]：对当前 Git 改动或指定源代码文件进行四维度（缺陷/性能/架构/重构片段）专业中文代码审查
 - **/tips**：查看 Monk-Pi 精选实用极客技巧清单，随时查阅进阶用法
 - **/monk**：呼出图形化快捷控制菜单（包含撤销改动、切模型、测速、用量查询等）
-- **/monk model**：在当前会话中秒级免重启切换主力模型 (`monk-coding` / `monk-fast` / `monk` / `monk-free` / `monk-opus`)
+- **/monk model**：在当前会话中秒级免重启切换主力模型 (`monk-coding` / `monk-fast` / `monk` / `monk-opus` / `monk-astra` / `monk-neon`)
 - **/monk cn** (或 `/monk prompt`)：一键开启/关闭中文工程精炼系统提示词（零客套·行动优先）
 - **/monk ping**：实时测试当前 Monk API 连接与端到端延迟
-- **/monk account**：查询 Opus 钱包余额（低余额提醒）、用量与账号到期状态
+- **/monk account**：通过 `/v1/me` 查询月卡剩余天数、Monk Pro 钱包余额（低余额提醒）与充值入口
 
 ---
 
@@ -251,15 +250,22 @@ Monk-Pi 自动为 Pi 部署原生扩展 (`~/.pi/agent/extensions/monk.ts`)：
           "maxTokens": 64000
         },
         {
-          "id": "monk-free",
-          "name": "Monk Free (付费 Key 可用)",
+          "id": "monk-opus",
+          "name": "Monk Opus (Claude Opus 5.5 · Pro 按量)",
           "reasoning": true,
           "contextWindow": 1000000,
           "maxTokens": 64000
         },
         {
-          "id": "monk-opus",
-          "name": "Monk Opus (Claude Opus 5.5 · Opus 钱包按量)",
+          "id": "monk-astra",
+          "name": "Monk Astra (ChatGPT Astra · Pro 按量)",
+          "reasoning": true,
+          "contextWindow": 1000000,
+          "maxTokens": 64000
+        },
+        {
+          "id": "monk-neon",
+          "name": "Monk Neon (Google Gemini Neon · Pro 按量)",
           "reasoning": true,
           "contextWindow": 1000000,
           "maxTokens": 64000
@@ -270,7 +276,7 @@ Monk-Pi 自动为 Pi 部署原生扩展 (`~/.pi/agent/extensions/monk.ts`)：
 }
 ```
 
-五个模型都声明了文本与图像输入（OpenAI `image_url`）。`monk-opus` 需先在[用户中心](https://monk.party/me/)给 Opus 钱包充值，否则返回 402。Base URL 必须是 `https://monk.party/v1`，`api` 必须是 `openai-completions`。不要改成 Anthropic / DeepSeek 预设，也不要探测 `/anthropic/v1/messages`。
+六个模型都声明了文本与图像输入（OpenAI `image_url`）。Monk Pro 模型（`monk-opus` / `monk-astra` / `monk-neon`）需先在[用户中心 Pro 钱包](https://monk.party/me/#pro)充值，否则返回 402；客户端会在 `login`、`status`、`doctor`、`model` 时从 `https://monk.party/me/api/pro/public` 自动同步实时模型开关与 USD/1M 计价（`monk-opus` 默认 `$1.20 / $6.00 / cacheRead $0.10 / cacheWrite $1.50`）。原 `monk-free` 已于 2026-12-27 下线。Base URL 必须是 `https://monk.party/v1`，`api` 必须是 `openai-completions`。不要改成 Anthropic / DeepSeek 预设，也不要探测 `/anthropic/v1/messages`。
 
 用量、剩余天数与限额在 [查询页](https://monk.party/account/) 用下单邮箱查看。页面不展示完整 API Key，请从购买邮件找回。
 
@@ -294,7 +300,7 @@ Monk-Pi 自动为 Pi 部署原生扩展 (`~/.pi/agent/extensions/monk.ts`)：
 
 ## 🩺 连不上时先看这里
 
-- 未带 Key 访问 `https://monk.party/v1` 返回 401，这是预期行为。付费 Key 只能调用 `monk`、`monk-fast`、`monk-coding`、`monk-free`、`monk-opus`（opus 需 Opus 钱包余额）；填写 `gpt-4o` / `claude-*` / `deepseek-chat` 会 404。
+- 未带 Key 访问 `https://monk.party/v1` 返回 401，这是预期行为。付费 Key 只能调用 `monk`、`monk-fast`、`monk-coding` 及 Monk Pro 池 `monk-opus`、`monk-astra`、`monk-neon`（Pro 需钱包余额；原 `monk-free` 已下线）；填写 `gpt-4o` / `claude-*` / `deepseek-chat` 会 404。
 - `both_paths_failed`（OpenAI 200、Anthropic 404）是客户端同时探测了两套协议。Monk 没有 `/anthropic/v1/messages`，把协议锁定为 OpenAI 即可。
 - 429 请遵守响应里的 `Retry-After` 再重试，这是共享池限流，不是服务宕机。
 - 超长工具历史或过大的 `max_tokens` 偶发上游 400 时，缩短上下文或去掉过大的 `max_tokens`。这类 400 不一定会自动换上游。
@@ -302,8 +308,8 @@ Monk-Pi 自动为 Pi 部署原生扩展 (`~/.pi/agent/extensions/monk.ts`)：
 
 ## 🔗 MONK 宇宙 · 相关项目
 
-- [monk.party](https://monk.party/) — OpenAI 兼容融合 API 总站：[月卡 ¥30/30 天](https://monk.party/) · [Monk Opus](https://monk.party/opus/)（Claude Opus 5.5 按量，约官方价 3 折）· [在线试用](https://monk.party/try/) · [用户中心](https://monk.party/me/)
-- [monk-bar](https://github.com/yaoleifly/monk-bar) — macOS 菜单栏：邮箱验证码登录看全部订阅与 Opus 钱包
+- [monk.party](https://monk.party/) — OpenAI 兼容融合 API 总站：[月卡 ¥30/30 天](https://monk.party/) · [Monk Pro](https://monk.party/pro/)（Claude Opus 5.5 / ChatGPT Astra / Gemini Neon 按量）· [在线试用](https://monk.party/try/) · [用户中心](https://monk.party/me/#pro)
+- [monk-bar](https://github.com/yaoleifly/monk-bar) — macOS 菜单栏：邮箱验证码登录看全部订阅与 Pro 钱包
 - [monk-harness](https://github.com/yaoleifly/monk-harness) — DeepSeek Harness 发行版，浏览器 Agent 默认走 Monk
 - [homebrew-tap](https://github.com/yaoleifly/homebrew-tap) — `brew install yaoleifly/tap/monk-pi`
 - [帮助中心](https://monk.party/help/) · [接码](https://monk.party/sms/) · [Gemini 激活](https://monk.party/gemini/) · [账号商店](https://monk.party/store/) · [3D 办公室](https://monk.party/office/3d/)

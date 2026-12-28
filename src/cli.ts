@@ -10,7 +10,7 @@ import { resumeCommand } from "./commands/resume";
 import { runCommand } from "./commands/run";
 import { statusCommand } from "./commands/status";
 import { updateCommand } from "./commands/update";
-import { MONK_ACCOUNT_URL, MONK_PI_VERSION, MONK_WEBSITE } from "./constants";
+import { MONK_ACCOUNT_URL, MONK_PI_VERSION, MONK_PRO_URL, MONK_WEBSITE } from "./constants";
 import { printBanner } from "./ui";
 
 const rawArgs = process.argv.slice(2);
@@ -71,7 +71,7 @@ async function main() {
 
     program
       .command("model [name]")
-      .description("切换默认主力模型 (monk-coding / monk-fast / monk / monk-free / monk-opus)")
+      .description("切换默认主力模型 (monk-coding / monk-fast / monk / monk-opus / monk-astra / monk-neon)")
       .action(async (name?: string) => {
         await modelCommand(name);
       });
@@ -148,6 +148,7 @@ async function main() {
     console.log();
     console.log(`  ${pc.bold("相关链接:")}`);
     console.log(`    Monk 官网: ${pc.underline(pc.cyan(MONK_WEBSITE))}`);
+    console.log(`    Monk Pro: ${pc.underline(pc.cyan(MONK_PRO_URL))}`);
     console.log(`    用量查询: ${pc.underline(pc.cyan(MONK_ACCOUNT_URL))}`);
     console.log();
     return;

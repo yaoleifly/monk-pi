@@ -1,4 +1,9 @@
-import { MONK_BASE_URL, MONK_OPUS_KEYINFO_URL } from "./constants";
+import {
+  MONK_BASE_URL,
+  MONK_PRO_PUBLIC_URL,
+  MONK_PRO_TOPUP_URL,
+  MonkModelCost,
+} from "./constants";
 
 export interface OpusKeyInfo {
   available: boolean;
@@ -11,26 +16,200 @@ export interface OpusKeyInfo {
   error?: string;
 }
 
+export interface MonkMePlan {
+  status: string;
+  expiresAt?: string | null;
+  daysLeft: number;
+  renewUrl?: string;
+}
+
+export interface MonkMeLimits {
+  dailyCostUsed?: number;
+  dailyCostLimit?: number;
+  promptTokensUsed?: number;
+  promptTokensLimit?: number;
+}
+
+export interface MonkMeProWallet {
+  balance: number;
+  held: number;
+  dailyLimit: number;
+  todayCharged: number;
+  topUpUrl: string;
+  low: boolean;
+}
+
+export interface MonkMeModelStatus {
+  id: string;
+  status: string;
+}
+
+export interface MonkMeNotice {
+  code: string;
+  message: string;
+  actionUrl?: string;
+}
+
+export interface MonkMeInfo {
+  available: boolean;
+  hasWallet: boolean;
+  keyKind?: string;
+  active?: boolean;
+  plan?: MonkMePlan;
+  limits?: MonkMeLimits;
+  pro?: MonkMeProWallet;
+  models: MonkMeModelStatus[];
+  notices: MonkMeNotice[];
+  error?: string;
+}
+
+export interface ProPublicModel {
+  id: string;
+  label: string;
+  vendor?: string;
+  tagline?: string;
+  enabled: boolean;
+  available: boolean;
+  ready: boolean;
+  officialRatio?: number;
+  usd: MonkModelCost;
+  cny: MonkModelCost;
+}
+
+export interface ProPublicResult {
+  available: boolean;
+  enabled: boolean;
+  lowBalanceCny: number;
+  minTopupCny: number;
+  models: ProPublicModel[];
+  fetchedAt?: string;
+  error?: string;
+}
+
+function toFiniteCost(raw: unknown): MonkModelCost {
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const num = (v: unknown) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  };
+  return {
+    input: num(o.input),
+    output: num(o.output),
+    cacheRead: num(o.cacheRead),
+    cacheWrite: num(o.cacheWrite),
+  };
+}
+
 /**
- * Fetches the Opus wallet state bound to the key (2026-11-18 endpoint).
+ * Fetches live Monk Pro model availability, pricing (USD/CNY per 1M tokens), and thresholds
+ * from the unauthenticated GET /me/api/pro/public endpoint. Never throws.
+ */
+export async function fetchProPublic(
+  url: string = MONK_PRO_PUBLIC_URL,
+  timeoutMs: number = 6000
+): Promise<ProPublicResult> {
+  const empty: ProPublicResult = {
+    available: false,
+    enabled: false,
+    lowBalanceCny: 5,
+    minTopupCny: 50,
+    models: [],
+  };
+
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    const response = await fetch(url, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+    });
+    clearTimeout(timeoutId);
+
+    const body = (await response.json().catch(() => ({}))) as {
+      success?: boolean;
+      enabled?: boolean;
+      available?: boolean;
+      lowBalanceCny?: number;
+      minTopupCny?: number;
+      models?: Array<Record<string, unknown>>;
+      prices?: Array<Record<string, unknown>>;
+      error?: string;
+    };
+
+    if (!response.ok || body.success === false) {
+      return { ...empty, error: body.error || `HTTP ${response.status}` };
+    }
+
+    const rawList = Array.isArray(body.models)
+      ? body.models
+      : Array.isArray(body.prices)
+        ? body.prices
+        : [];
+    const models: ProPublicModel[] = [];
+    for (const item of rawList) {
+      const id = typeof item?.id === "string" ? item.id.trim() : "";
+      if (!id) continue;
+      models.push({
+        id,
+        label: typeof item.label === "string" ? item.label : typeof item.model === "string" ? item.model : id,
+        vendor: typeof item.vendor === "string" ? item.vendor : undefined,
+        tagline: typeof item.tagline === "string" ? item.tagline : undefined,
+        enabled: item.enabled !== false,
+        available: item.available !== false,
+        ready: item.ready !== false,
+        officialRatio: typeof item.officialRatio === "number" ? item.officialRatio : undefined,
+        usd: toFiniteCost(item.usd),
+        cny: toFiniteCost(item),
+      });
+    }
+
+    const lowBalanceCny =
+      typeof body.lowBalanceCny === "number" && Number.isFinite(body.lowBalanceCny)
+        ? body.lowBalanceCny
+        : 5;
+    const minTopupCny =
+      typeof body.minTopupCny === "number" && Number.isFinite(body.minTopupCny)
+        ? body.minTopupCny
+        : 50;
+
+    return {
+      available: true,
+      enabled: body.enabled !== false && body.available !== false,
+      lowBalanceCny,
+      minTopupCny,
+      models,
+      fetchedAt: new Date().toISOString(),
+    };
+  } catch (err: unknown) {
+    return { ...empty, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/**
+ * Fetches unified account, plan, limits, Pro wallet, and 15m model health from GET /v1/me.
  * Never throws; on network/API failure returns { available: false }.
  */
-export async function fetchOpusKeyInfo(apiKey: string): Promise<OpusKeyInfo> {
-  const empty: OpusKeyInfo = {
+export async function fetchMonkMe(
+  apiKey: string,
+  baseUrl: string = MONK_BASE_URL,
+  lowBalanceCny: number = 5
+): Promise<MonkMeInfo> {
+  const empty: MonkMeInfo = {
     available: false,
     hasWallet: false,
-    balance: 0,
-    todayCharged: 0,
-    dailyLimit: 0,
-    low: false,
+    models: [],
+    notices: [],
   };
   const trimmedKey = apiKey.trim();
   if (!trimmedKey) return { ...empty, error: "API Key 不能为空" };
 
+  const endpoint = `${baseUrl.replace(/\/+$/, "")}/me`;
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 6000);
-    const response = await fetch(MONK_OPUS_KEYINFO_URL, {
+    const response = await fetch(endpoint, {
+      method: "GET",
       headers: {
         Authorization: `Bearer ${trimmedKey}`,
         Accept: "application/json",
@@ -40,30 +219,148 @@ export async function fetchOpusKeyInfo(apiKey: string): Promise<OpusKeyInfo> {
     clearTimeout(timeoutId);
 
     const body = (await response.json().catch(() => ({}))) as {
-      success?: boolean;
-      hasWallet?: boolean;
-      keyKind?: string;
-      balance?: number;
-      todayCharged?: number;
-      dailyLimit?: number;
-      low?: boolean;
-      error?: string;
+      object?: string;
+      key?: { kind?: string; active?: boolean };
+      plan?: { status?: string; expires_at?: string | null; days_left?: number; renew_url?: string };
+      limits?: {
+        daily_cost_cny?: { used?: number; limit?: number };
+        prompt_tokens_today?: { used?: number; limit?: number } | null;
+      };
+      opus?: {
+        balance_cny?: number;
+        held_cny?: number;
+        daily_limit_cny?: number;
+        today_charged_cny?: number;
+        top_up_url?: string;
+      } | null;
+      models?: Array<{ id?: string; status?: string }>;
+      notices?: Array<{ code?: string; message?: string; action_url?: string }>;
+      error?: { message?: string } | string;
     };
-    if (!response.ok || !body.success) {
-      return { ...empty, error: body.error || `HTTP ${response.status}` };
+
+    if (!response.ok || (body.object && body.object !== "monk.me")) {
+      const errMsg =
+        typeof body.error === "string"
+          ? body.error
+          : body.error?.message || `HTTP ${response.status}`;
+      return { ...empty, error: errMsg };
     }
+
+    const plan: MonkMePlan | undefined = body.plan
+      ? {
+          status: String(body.plan.status || "unknown"),
+          expiresAt: body.plan.expires_at ?? null,
+          daysLeft: Number(body.plan.days_left) || 0,
+          renewUrl: body.plan.renew_url,
+        }
+      : undefined;
+
+    const limits: MonkMeLimits | undefined = body.limits
+      ? {
+          dailyCostUsed: Number(body.limits.daily_cost_cny?.used ?? 0),
+          dailyCostLimit:
+            body.limits.daily_cost_cny?.limit != null
+              ? Number(body.limits.daily_cost_cny.limit)
+              : undefined,
+          promptTokensUsed:
+            body.limits.prompt_tokens_today?.used != null
+              ? Number(body.limits.prompt_tokens_today.used)
+              : undefined,
+          promptTokensLimit:
+            body.limits.prompt_tokens_today?.limit != null
+              ? Number(body.limits.prompt_tokens_today.limit)
+              : undefined,
+        }
+      : undefined;
+
+    const hasWallet = Boolean(body.opus);
+    const pro: MonkMeProWallet | undefined = body.opus
+      ? (() => {
+          const balance = Number(body.opus.balance_cny) || 0;
+          return {
+            balance,
+            held: Number(body.opus.held_cny) || 0,
+            dailyLimit: Number(body.opus.daily_limit_cny) || 0,
+            todayCharged: Number(body.opus.today_charged_cny) || 0,
+            topUpUrl: body.opus.top_up_url || MONK_PRO_TOPUP_URL,
+            low: balance < lowBalanceCny,
+          };
+        })()
+      : undefined;
+
+    const models = Array.isArray(body.models)
+      ? body.models
+          .filter((m) => typeof m?.id === "string")
+          .map((m) => ({ id: String(m.id), status: String(m.status || "unknown") }))
+      : [];
+
+    const notices = Array.isArray(body.notices)
+      ? body.notices
+          .filter((n) => typeof n?.code === "string" && typeof n?.message === "string")
+          .map((n) => ({
+            code: String(n.code),
+            message: String(n.message),
+            actionUrl: typeof n.action_url === "string" ? n.action_url : undefined,
+          }))
+      : [];
+
     return {
       available: true,
-      hasWallet: body.hasWallet === true,
-      keyKind: body.keyKind,
-      balance: Number(body.balance) || 0,
-      todayCharged: Number(body.todayCharged) || 0,
-      dailyLimit: Number(body.dailyLimit) || 0,
-      low: body.low === true,
+      hasWallet,
+      keyKind: body.key?.kind,
+      active: body.key?.active,
+      plan,
+      limits,
+      pro,
+      models,
+      notices,
     };
   } catch (err: unknown) {
     return { ...empty, error: err instanceof Error ? err.message : String(err) };
   }
+}
+
+/**
+ * Fetches the Pro wallet state bound to the key via GET /v1/me (kept for backwards compatibility).
+ * Never throws; on network/API failure returns { available: false }.
+ */
+export async function fetchOpusKeyInfo(
+  apiKey: string,
+  baseUrl: string = MONK_BASE_URL,
+  lowBalanceCny: number = 5
+): Promise<OpusKeyInfo> {
+  const me = await fetchMonkMe(apiKey, baseUrl, lowBalanceCny);
+  if (!me.available) {
+    return {
+      available: false,
+      hasWallet: false,
+      balance: 0,
+      todayCharged: 0,
+      dailyLimit: 0,
+      low: false,
+      error: me.error,
+    };
+  }
+  if (!me.pro) {
+    return {
+      available: true,
+      hasWallet: false,
+      keyKind: me.keyKind,
+      balance: 0,
+      todayCharged: 0,
+      dailyLimit: 0,
+      low: false,
+    };
+  }
+  return {
+    available: true,
+    hasWallet: true,
+    keyKind: me.keyKind,
+    balance: me.pro.balance,
+    todayCharged: me.pro.todayCharged,
+    dailyLimit: me.pro.dailyLimit,
+    low: me.pro.low,
+  };
 }
 
 export interface ValidateResult {

@@ -24,17 +24,20 @@ test("version flag prints the package version", () => {
   assert.match(result.stdout, new RegExp(`monk-pi v${pkg.version.replace(/\./g, "\\.")}`));
 });
 
-test("help lists the four combos and omits the retired demo", () => {
+test("help lists the live models and omits retired entries", () => {
   const result = runCli(["--help"]);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /monk-free/);
   assert.match(result.stdout, /monk-coding/);
+  assert.match(result.stdout, /monk-astra/);
+  assert.match(result.stdout, /monk-neon/);
   assert.match(result.stdout, /https:\/\/monk\.party\/account\//);
+  assert.match(result.stdout, /https:\/\/monk\.party\/pro\//);
+  assert.doesNotMatch(result.stdout, /monk-free/);
   assert.doesNotMatch(result.stdout, /tree\.ssgoo\.net/);
 });
 
 test("unknown model names are rejected", () => {
   const result = runCli(["model", "gpt-4o"]);
   assert.match(`${result.stdout}\n${result.stderr}`, /未知模型/);
-  assert.match(`${result.stdout}\n${result.stderr}`, /monk-free/);
+  assert.match(`${result.stdout}\n${result.stderr}`, /monk-astra/);
 });
