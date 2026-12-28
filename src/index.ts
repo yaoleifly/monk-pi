@@ -1,6 +1,8 @@
 export * from "./constants";
 export * from "./config";
 export * from "./monk-api";
+export * from "./skill-api";
+export * from "./skill-install";
 export * from "./pi-runner";
 export * from "./ui";
 export * from "./commands/login";
@@ -8,5 +10,6 @@ export * from "./commands/status";
 export * from "./commands/model";
 export * from "./commands/doctor";
 export * from "./commands/run";
+export * from "./commands/skill";
 export * from "./commands/auto-fix";
 export * from "./commands/update";

@@ -209,9 +209,11 @@ export function launchPi(options: LaunchPiOptions): Promise<number> {
   // Combine prefix args (e.g. node cli.js) + monk flags + user args
   const fullArgs = [...resolved.argsPrefix, ...extraArgs, ...passthroughArgs];
 
-  const env = {
+  const cliEntry = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "cli.js");
+  const env: NodeJS.ProcessEnv = {
     ...process.env,
     MONK_API_KEY: apiKey,
+    ...(fs.existsSync(cliEntry) ? { MONK_PI_CLI: cliEntry } : {}),
   };
 
   const child = spawn(resolved.command, fullArgs, {

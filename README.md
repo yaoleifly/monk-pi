@@ -112,6 +112,7 @@ monk-pi --model monk-neon "分析这份超长日志"
 | `monk-pi status` (或 `check`) | 通过 `GET /v1/me` 与 `/me/api/pro/public` 检测延迟、月卡剩余天数、Monk Pro 钱包与实时报价、15m 模型健康度 |
 | `monk-pi model [name]` | 按需求切换默认主力模型（含 `monk-opus` / `monk-astra` / `monk-neon`；选 Pro 模型时自动检查钱包余额） |
 | `monk-pi doctor` | 一键诊断 Node、Pi 运行时、配置文件（自动同步实时 Pro 模型与计价）、网络、月卡与 Pro 钱包状态 |
+| `monk-pi skill [ls\|search\|info\|add\|rm\|sync]` | 管理 [Monk Skill](https://monk.party/skill/)：默认装入 `~/.pi/agent/skills`（`-p` 装入 `.pi/skills`），全局 lock 记录在 `~/.monk-pi/skills-lock.json`；付费与自建 Skill 自动走 `sk-monk-*` 鉴权 |
 
 ### TUI 内部 Slash 指令
 在交互式编码过程中，随时输入对应指令即可呼出 Monk 专属能力：
@@ -124,6 +125,7 @@ monk-pi --model monk-neon "分析这份超长日志"
 - **/monk cn** (或 `/monk prompt`)：一键开启/关闭中文工程精炼系统提示词（零客套·行动优先）
 - **/monk ping**：实时测试当前 Monk API 连接与端到端延迟
 - **/monk account**：通过 `/v1/me` 查询月卡剩余天数、Monk Pro 钱包余额（低余额提醒）与充值入口
+- **/skills**（或 **/monk skill**）：浏览、搜索并安装 Monk 商店 Skill（不占用 Pi 原生 `/skill:<name>`），装好后 `/reload` 生效
 
 ---
 

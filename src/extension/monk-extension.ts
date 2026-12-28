@@ -409,11 +409,26 @@ export default function monkExtension(pi: ExtensionAPI) {
     },
   });
 
-  // 10. Custom Slash Command: /monk
-  pi.registerCommand("monk", {
-    description: "Monk 专属控制台 (/monk [model|undo|commit|review|prompt|tips|ping|status|account])",
+  // 10. Custom Slash Command: /skills (avoid /skill so Pi 1.12's native /skill:<name> keeps working)
+  pi.registerCommand("skills", {
+    description: "浏览并安装 Monk 商店 Skill (/skills [search 关键词 | add <slug> | ls])",
     handler: async (args: string, ctx: ExtensionCommandContext) => {
-      const sub = args.trim().toLowerCase();
+      await handleSkillCommand(pi, ctx, args);
+    },
+  });
+
+  // 11. Custom Slash Command: /monk
+  pi.registerCommand("monk", {
+    description: "Monk 专属控制台 (/monk [model|skill|undo|commit|review|prompt|tips|ping|status|account])",
+    handler: async (args: string, ctx: ExtensionCommandContext) => {
+      const trimmed = args.trim();
+      const sub = trimmed.toLowerCase();
+
+      if (sub === "skill" || sub === "skills" || sub.startsWith("skill ") || sub.startsWith("skills ")) {
+        const rest = trimmed.replace(/^skills?\b\s*/i, "");
+        await handleSkillCommand(pi, ctx, rest);
+        return;
+      }
 
       if (sub === "undo" || sub === "rollback") {
         await handleUndoCommand(ctx, undoStack, () => updateStatus(ctx));
@@ -956,6 +971,96 @@ async function handleAccountInfo(ctx: ExtensionCommandContext) {
   ]);
 }
 
+async function invokeMonkPiSkill(pi: ExtensionAPI, subArgs: string[]) {
+  const cli = process.env.MONK_PI_CLI?.trim();
+  if (cli && fs.existsSync(cli)) {
+    return pi.exec(process.execPath, [cli, "skill", ...subArgs]);
+  }
+  const direct = await pi.exec("monk-pi", ["skill", ...subArgs]).catch(() => null);
+  if (direct && direct.code !== 127) return direct;
+  return null;
+}
+
+async function handleSkillCommand(pi: ExtensionAPI, ctx: ExtensionCommandContext, rawArgs: string) {
+  if (!ctx.ui) return;
+  const trimmed = rawArgs.trim();
+  const [verbRaw = "", ...rest] = trimmed.split(/\s+/).filter(Boolean);
+  const verb = verbRaw.toLowerCase();
+
+  if (verb === "ls" || verb === "list") {
+    const res = await invokeMonkPiSkill(pi, ["ls"]);
+    if (res && res.code === 0) {
+      ctx.ui.notify(res.stdout?.trim() || "请运行 mp skill ls 查看详情", "info");
+    } else {
+      ctx.ui.notify("请在终端运行: mp skill ls", "info");
+    }
+    return;
+  }
+
+  if ((verb === "add" || verb === "install") && rest.length > 0) {
+    const slug = rest[0].trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(slug)) {
+      ctx.ui.notify(`无效的 Skill 名称: ${slug}`, "warning");
+      return;
+    }
+    const ok = await ctx.ui.confirm(
+      `安装 Skill: ${slug}`,
+      `将从 monk.party/skill 安全下载并安装「${slug}」至 ~/.pi/agent/skills（含脚本的 Skill 请先用 mp skill info ${slug} 审阅）。确认继续？`
+    );
+    if (!ok) return;
+    const res = await invokeMonkPiSkill(pi, ["add", slug, "-y"]);
+    if (!res) {
+      ctx.ui.notify(`未找到 monk-pi CLI，请在终端运行: npx monk-pi skill add ${slug}`, "warning");
+      return;
+    }
+    if (res.code === 0) {
+      ctx.ui.notify(`已安装 ${slug}，输入 /reload 即可立即生效`, "info");
+    } else {
+      ctx.ui.notify((res.stderr || res.stdout || `安装失败 (退出码 ${res.code})`).trim(), "warning");
+    }
+    return;
+  }
+
+  // Default / search: fetch live catalog and let user pick a skill to install
+  const query = verb === "search" || verb === "find" ? rest.join(" ").toLowerCase() : trimmed.toLowerCase();
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    const res = await fetch("https://monk.party/me/api/skill/catalog", { signal: controller.signal });
+    clearTimeout(timeout);
+    const body = (await res.json().catch(() => ({}))) as {
+      success?: boolean;
+      skills?: Array<{ slug: string; title: string; summary?: string; priceCny?: number; scripts?: number }>;
+    };
+    if (!res.ok || body.success === false || !Array.isArray(body.skills)) {
+      ctx.ui.notify(`获取 Monk Skill 目录失败 (HTTP ${res.status})`, "warning");
+      return;
+    }
+    const matched = body.skills
+      .filter((s) => {
+        if (!query) return true;
+        const hay = `${s.slug} ${s.title} ${s.summary || ""}`.toLowerCase();
+        return query.split(/\s+/).every((tok) => hay.includes(tok));
+      })
+      .slice(0, 20);
+    if (!matched.length) {
+      ctx.ui.notify(`没有找到匹配「${query}」的 Skill，可在 https://monk.party/skill/ 浏览`, "info");
+      return;
+    }
+    const options = matched.map((s) => {
+      const price = Number(s.priceCny) > 0 ? `¥${Number(s.priceCny).toFixed(2)}` : "免费";
+      const warn = Number(s.scripts) > 0 ? ` · 含${s.scripts}脚本` : "";
+      return `${s.slug} — ${s.title} [${price}${warn}]`;
+    });
+    const picked = await ctx.ui.select("Monk Skill 商店（选择安装，安装后 /reload 生效）:", options);
+    if (!picked) return;
+    const slug = picked.split(" — ")[0];
+    await handleSkillCommand(pi, ctx, `add ${slug}`);
+  } catch (err: unknown) {
+    ctx.ui.notify(`无法连接 Monk Skill 商店: ${err instanceof Error ? err.message : String(err)}`, "error");
+  }
+}
+
 async function handleMenu(
   pi: ExtensionAPI,
   ctx: ExtensionCommandContext,
@@ -979,6 +1084,7 @@ async function handleMenu(
     "6. 切换中文工程提示词开关 (Toggle Chinese Prompt)",
     "7. 探测网络延迟 (Ping API)",
     "8. 查询用量与到期时间 (Account Info)",
+    "9. 浏览与安装 Monk Skill (/skills)",
   ]);
 
   if (!choice) return;
@@ -1004,5 +1110,7 @@ async function handleMenu(
     await handlePing(ctx);
   } else if (choice.startsWith("8")) {
     await handleAccountInfo(ctx);
+  } else if (choice.startsWith("9")) {
+    await handleSkillCommand(pi, ctx, "");
   }
 }
