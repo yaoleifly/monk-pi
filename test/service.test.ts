@@ -118,4 +118,8 @@ test("docs and extension stay aligned with the live service", () => {
   assert.doesNotMatch(extension, /monk-free/);
   assert.doesNotMatch(extension, /opus\/key-info/);
   assert.doesNotMatch(extension, /\/me\/#opus/);
+  // Never shadow Pi 1.12's native /skill:<name> command
+  assert.doesNotMatch(extension, /registerCommand\("skill"/);
+  assert.match(extension, /registerCommand\("skills"/);
+  assert.match(extension, /sub === "skill"/);
 });

@@ -12,6 +12,9 @@ export const MONK_ME_URL = "https://monk.party/v1/me";
 export const MONK_PRO_PUBLIC_URL = "https://monk.party/me/api/pro/public";
 /** Monk Pro 钱包充值入口（用户中心）。 */
 export const MONK_PRO_TOPUP_URL = "https://monk.party/me/#pro";
+/** Monk Skill 商店 API 与网页入口。 */
+export const MONK_SKILL_API_URL = "https://monk.party/me/api/skill";
+export const MONK_SKILL_WEB_URL = "https://monk.party/skill/";
 /** @deprecated 旧路径别名，保留兼容；新代码请使用 MONK_ME_URL / MONK_PRO_TOPUP_URL。 */
 export const MONK_OPUS_KEYINFO_URL = "https://monk.party/monk-api/opus/key-info";
 /** @deprecated 旧路径别名，已指向 /me/#pro。 */
@@ -173,9 +176,25 @@ export function getMonkProCacheFile(): string {
   return path.join(getMonkHomeDir(), "pro-cache.json");
 }
 
+export function getMonkSkillsLockFile(): string {
+  return path.join(getMonkHomeDir(), "skills-lock.json");
+}
+
+export function getMonkSkillCatalogCacheFile(): string {
+  return path.join(getMonkHomeDir(), "skill-catalog-cache.json");
+}
+
 export function getPiHomeDir(): string {
   // Keep in step with Pi's getAgentDir(): ~/.pi/agent, overridden by PI_CODING_AGENT_DIR.
   return process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".pi", "agent");
+}
+
+export function getPiSkillsDir(): string {
+  return path.join(getPiHomeDir(), "skills");
+}
+
+export function getProjectSkillsDir(cwd: string = process.cwd()): string {
+  return path.join(path.resolve(cwd), ".pi", "skills");
 }
 
 export function getPiModelsFile(): string {

@@ -41,3 +41,13 @@ test("unknown model names are rejected", () => {
   assert.match(`${result.stdout}\n${result.stderr}`, /未知模型/);
   assert.match(`${result.stdout}\n${result.stderr}`, /monk-astra/);
 });
+
+test("skill help prints mp skill subcommands", () => {
+  const result = runCli(["skill", "--help"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /mp skill search/);
+  assert.match(result.stdout, /mp skill add/);
+  assert.match(result.stdout, /mp skill sync/);
+  assert.match(result.stdout, /mp skill rm/);
+  assert.match(result.stdout, /全局 lock/);
+});

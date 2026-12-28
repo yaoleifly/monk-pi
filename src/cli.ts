@@ -8,6 +8,7 @@ import { loginCommand } from "./commands/login";
 import { modelCommand } from "./commands/model";
 import { resumeCommand } from "./commands/resume";
 import { runCommand } from "./commands/run";
+import { skillCommand } from "./commands/skill";
 import { statusCommand } from "./commands/status";
 import { updateCommand } from "./commands/update";
 import { MONK_ACCOUNT_URL, MONK_PI_VERSION, MONK_PRO_URL, MONK_WEBSITE } from "./constants";
@@ -30,6 +31,8 @@ const SUBCOMMANDS = new Set([
   "exec",
   "update",
   "upgrade",
+  "skill",
+  "skills",
 ]);
 
 async function main() {
@@ -42,6 +45,12 @@ async function main() {
   // Handle update / upgrade directly
   if (firstArg === "update" || firstArg === "upgrade") {
     const exitCode = await updateCommand(rawArgs.includes("--force") || rawArgs.includes("-f"));
+    process.exit(exitCode);
+  }
+
+  // Handle skill / skills directly (avoids flag collisions like -p / --mine / --dry-run)
+  if (firstArg === "skill" || firstArg === "skills") {
+    const exitCode = await skillCommand(rawArgs.slice(1));
     process.exit(exitCode);
   }
 
@@ -145,6 +154,7 @@ async function main() {
     console.log(`    ${pc.yellow("mp status")}                     检测 API 延迟、Key 状态与连通性`);
     console.log(`    ${pc.yellow("mp model [name]")}               查看或切换默认主力模型`);
     console.log(`    ${pc.yellow("mp doctor")}                     一键诊断环境依赖与兼容配置`);
+    console.log(`    ${pc.yellow("mp skill [ls|search|add|sync]")} 管理 Monk 商店 Skill（免费直装 · 订阅自动解锁付费）`);
     console.log();
     console.log(`  ${pc.bold("相关链接:")}`);
     console.log(`    Monk 官网: ${pc.underline(pc.cyan(MONK_WEBSITE))}`);
